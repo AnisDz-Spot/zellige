@@ -42,14 +42,42 @@ enum class TilePalette {
 }
 
 /**
+ * Connected 3x3 Maghrebi / Algerian zellige compositions rendered from unified
+ * full-board vector coordinates in the UI layer.
+ */
+enum class CompositionId {
+    ALGIERS_STAR,
+    CASBAH_FRAME,
+    TLEMCEN_ROSETTE,
+    SAHARA_DIAMOND,
+    FOUNTAIN_COURTYARD,
+    FEZ_SALTIRE,
+}
+
+/**
+ * Metadata linking a tile back to its canonical slice inside a [CompositionId].
+ */
+data class CompositionPiece(
+    val compositionId: CompositionId,
+    val groupId: String,
+    val sourceRow: Int,
+    val sourceCol: Int,
+    val symmetryPeriod: SymmetryPeriod,
+)
+
+/**
  * Visual tile identity independent of rotation.
+ * For connected composition levels, [compositionPiece] identifies the cut slice;
+ * for 4x4/5x5 levels (until their composition art is added), [compositionPiece] is null
+ * and [motif]/[palette] render the standalone procedural tile.
  */
 data class TileKind(
     val motif: TileMotif,
     val palette: TilePalette,
+    val compositionPiece: CompositionPiece? = null,
 ) {
     val symmetryPeriod: Int
-        get() = motif.symmetryPeriod.period
+        get() = compositionPiece?.symmetryPeriod?.period ?: motif.symmetryPeriod.period
 }
 
 /**

@@ -1,0 +1,77 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Centered 8-point Rub el Hizb star safely inside the 66dp adaptive safe zone -->
+    <!-- Deep navy backing shadow for both squares -->
+    <path
+        android:fillColor="#091D3B"
+        android:pathData="M34,34h40v40h-40z" />
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="45">
+        <path
+            android:fillColor="#091D3B"
+            android:pathData="M34,34h40v40h-40z" />
+    </group>
+
+    <!-- Emerald star interior -->
+    <path
+        android:fillColor="#0D6B53"
+        android:pathData="M35.5,35.5h37v37h-37z" />
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="45">
+        <path
+            android:fillColor="#0D6B53"
+            android:pathData="M35.5,35.5h37v37h-37z" />
+    </group>
+
+    <!-- Bold ochre/gold interlacing borders -->
+    <path
+        android:pathData="M35.5,35.5h37v37h-37z"
+        android:strokeColor="#DF9E2B"
+        android:strokeWidth="3.6"
+        android:strokeLineJoin="miter" />
+    <path
+        android:pathData="M35.5,35.5h37v37h-37z"
+        android:strokeColor="#FAF3E3"
+        android:strokeWidth="0.9"
+        android:strokeLineJoin="miter" />
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="45">
+        <path
+            android:pathData="M35.5,35.5h37v37h-37z"
+            android:strokeColor="#F0BE59"
+            android:strokeWidth="3.6"
+            android:strokeLineJoin="miter" />
+        <path
+            android:pathData="M35.5,35.5h37v37h-37z"
+            android:strokeColor="#FAF3E3"
+            android:strokeWidth="0.9"
+            android:strokeLineJoin="miter" />
+    </group>
+
+    <!-- Inner ivory 8-point blossom -->
+    <path
+        android:fillColor="#FAF3E3"
+        android:strokeColor="#091D3B"
+        android:strokeWidth="0.8"
+        android:strokeLineJoin="miter"
+        android:pathData="M54,40.5 L57.2,46.2 L63.5,44.5 L61.8,50.8 L67.5,54 L61.8,57.2 L63.5,63.5 L57.2,61.8 L54,67.5 L50.8,61.8 L44.5,63.5 L46.2,57.2 L40.5,54 L46.2,50.8 L44.5,44.5 L50.8,46.2 Z" />
+
+    <!-- Deep-blue center medallion with ochre rim and ivory diamond -->
+    <path
+        android:fillColor="#0F2F5E"
+        android:strokeColor="#DF9E2B"
+        android:strokeWidth="1.4"
+        android:pathData="M54,48.5 A5.5,5.5 0 1,0 54,59.5 A5.5,5.5 0 1,0 54,48.5 Z" />
+    <path
+        android:fillColor="#FAF3E3"
+        android:pathData="M54,51 L57,54 L54,57 L51,54 Z" />
+</vector>

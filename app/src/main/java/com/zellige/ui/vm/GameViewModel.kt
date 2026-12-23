@@ -11,6 +11,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+sealed interface TutorialHint {
+    /** Level 1: animated tap finger pointing directly at a wrong tile. */
+    data class TapToRotate(val targetIndex: Int) : TutorialHint
+
+    /** Level 11: animated drag finger gliding from a misplaced tile to its matching slot. */
+    data class DragToSwap(val fromIndex: Int, val toIndex: Int) : TutorialHint
+}
+
 data class GameUiState(
     val session: GameSessionState,
     /**
@@ -20,9 +28,9 @@ data class GameUiState(
     val visualRotationSteps: List<Int>,
     /** Monotonic counter used to reset tile animations on restart / level load. */
     val boardGeneration: Int = 0,
-    val isSwapMode: Boolean = false,
-    val selectedSwapIndex: Int? = null,
     val earnedStars: Int = 0,
+    val hasRotatedThisLevel: Boolean = false,
+    val hasSwappedThisLevel: Boolean = false,
 ) {
     val levelNumber: Int get() = session.puzzle.config.number
     val boardSize: Int get() = session.puzzle.config.size
@@ -42,6 +50,47 @@ data class GameUiState(
             parMoves = session.puzzle.parMoves,
             usedHint = session.usedHint,
         )
+
+    /**
+     * Active tutorial cue pointing strictly at a wrong tile.
+     * - Level 1: TapToRotate until the player rotates once or solves the board.
+     * - Level 11: DragToSwap until the player swaps once or solves the board.
+     */
+    val activeTutorial: TutorialHint?
+        get() {
+            if (isSolved) return null
+            val target = session.puzzle.target
+            val board = session.board
+            return when {
+                levelNumber == 1 && !hasRotatedThisLevel -> {
+                    val wrongIdx = board.mismatchedIndices(target)
+                        .firstOrNull { !session.isFixedSymmetric(it) && it !in session.lockedIndices }
+                    wrongIdx?.let { TutorialHint.TapToRotate(it) }
+                }
+                levelNumber == LevelCatalog.FIRST_SWAP_LEVEL && !hasSwappedThisLevel -> {
+                    val fromIdx = board.cells.indices.firstOrNull { idx ->
+                        idx !in session.lockedIndices &&
+                            board.cells[idx].kind != target.cells[idx].kind
+                    }
+                    if (fromIdx != null) {
+                        val toIdx = target.cells.indices.firstOrNull { idx ->
+                            idx != fromIdx &&
+                                idx !in session.lockedIndices &&
+                                target.cells[idx].kind == board.cells[fromIdx].kind &&
+                                board.cells[idx].kind != target.cells[idx].kind
+                        } ?: target.cells.indices.firstOrNull { idx ->
+                            idx != fromIdx &&
+                                idx !in session.lockedIndices &&
+                                target.cells[idx].kind == board.cells[fromIdx].kind
+                        }
+                        if (toIdx != null) TutorialHint.DragToSwap(fromIdx, toIdx) else null
+                    } else {
+                        null
+                    }
+                }
+                else -> null
+            }
+        }
 }
 
 class GameViewModel(
@@ -66,25 +115,59 @@ class GameViewModel(
         )
     }
 
-    fun toggleSwapMode() {
-        val current = _uiState.value
-        if (!current.swapsEnabled || current.isSolved) return
-        _uiState.value = current.copy(
-            isSwapMode = !current.isSwapMode,
-            selectedSwapIndex = null,
-        )
-    }
-
+    /**
+     * Tapping a tile rotates it 90° clockwise.
+     * 4-fold symmetric tiles (fixed marker) ignore taps so the player never wastes a move.
+     */
     fun onTileTapped(index: Int) {
         val current = _uiState.value
         if (current.isSolved) return
+        if (index !in current.session.board.cells.indices) return
         if (index in current.session.lockedIndices) return
+        if (current.session.isFixedSymmetric(index)) return
 
-        if (current.isSwapMode && current.swapsEnabled) {
-            handleSwapTap(current, index)
-        } else {
-            handleRotateTap(current, index)
-        }
+        val result = BoardEngine.rotateTile(current.session, index)
+        if (result !is ActionResult.Updated) return
+
+        val updatedAngles = current.visualRotationSteps.toMutableList()
+        updatedAngles[index] = updatedAngles[index] + 1
+
+        _uiState.value = current.copy(
+            session = result.state,
+            visualRotationSteps = updatedAngles,
+            earnedStars = computeEarnedStars(result.state),
+            hasRotatedThisLevel = true,
+        )
+    }
+
+    /**
+     * Dragging one unlocked tile onto another unlocked tile swaps them (levels 11+).
+     */
+    fun onSwapTiles(fromIndex: Int, toIndex: Int) {
+        val current = _uiState.value
+        if (current.isSolved || !current.swapsEnabled) return
+        if (fromIndex == toIndex) return
+
+        val result = BoardEngine.swapTiles(current.session, fromIndex, toIndex)
+        if (result !is ActionResult.Updated) return
+
+        val updatedAngles = current.visualRotationSteps.toMutableList()
+        val after = result.state.board
+        updatedAngles[fromIndex] = nearestAngleStep(
+            updatedAngles[fromIndex],
+            after.cells[fromIndex].normalizedRotation,
+        )
+        updatedAngles[toIndex] = nearestAngleStep(
+            updatedAngles[toIndex],
+            after.cells[toIndex].normalizedRotation,
+        )
+
+        _uiState.value = current.copy(
+            session = result.state,
+            visualRotationSteps = updatedAngles,
+            earnedStars = computeEarnedStars(result.state),
+            hasSwappedThisLevel = true,
+        )
     }
 
     fun undo() {
@@ -93,7 +176,6 @@ class GameViewModel(
         val result = BoardEngine.undo(current.session)
         if (result !is ActionResult.Updated) return
 
-        // Identify which move was reverted by comparing undo stack length.
         val undoneIndex = result.state.undoStack.size
         val undoneMove = previousUndoStack.getOrNull(undoneIndex)
         val updatedAngles = current.visualRotationSteps.toMutableList()
@@ -125,7 +207,6 @@ class GameViewModel(
         _uiState.value = current.copy(
             session = result.state,
             visualRotationSteps = updatedAngles,
-            selectedSwapIndex = null,
             earnedStars = computeEarnedStars(result.state),
         )
     }
@@ -137,9 +218,9 @@ class GameViewModel(
             session = restarted,
             visualRotationSteps = restarted.board.cells.map { it.normalizedRotation },
             boardGeneration = current.boardGeneration + 1,
-            isSwapMode = false,
-            selectedSwapIndex = null,
             earnedStars = 0,
+            hasRotatedThisLevel = false,
+            hasSwappedThisLevel = false,
         )
     }
 
@@ -154,7 +235,6 @@ class GameViewModel(
         val newLocked = (afterSession.lockedIndices - beforeLocked).firstOrNull()
         val updatedAngles = current.visualRotationSteps.toMutableList()
 
-        // Keep animation angles aligned with the board after a hint (including swap hints).
         for (i in afterSession.board.cells.indices) {
             val afterTile = afterSession.board.cells[i]
             val beforeTile = beforeBoard.cells[i]
@@ -170,59 +250,7 @@ class GameViewModel(
         _uiState.value = current.copy(
             session = afterSession,
             visualRotationSteps = updatedAngles,
-            selectedSwapIndex = null,
             earnedStars = computeEarnedStars(afterSession),
-        )
-    }
-
-    private fun handleRotateTap(current: GameUiState, index: Int) {
-        val result = BoardEngine.rotateTile(current.session, index)
-        if (result !is ActionResult.Updated) return
-
-        val updatedAngles = current.visualRotationSteps.toMutableList()
-        updatedAngles[index] = updatedAngles[index] + 1
-
-        _uiState.value = current.copy(
-            session = result.state,
-            visualRotationSteps = updatedAngles,
-            selectedSwapIndex = null,
-            earnedStars = computeEarnedStars(result.state),
-        )
-    }
-
-    private fun handleSwapTap(current: GameUiState, index: Int) {
-        val selected = current.selectedSwapIndex
-        if (selected == null) {
-            _uiState.value = current.copy(selectedSwapIndex = index)
-            return
-        }
-        if (selected == index) {
-            _uiState.value = current.copy(selectedSwapIndex = null)
-            return
-        }
-
-        val result = BoardEngine.swapTiles(current.session, selected, index)
-        if (result !is ActionResult.Updated) {
-            _uiState.value = current.copy(selectedSwapIndex = null)
-            return
-        }
-
-        val updatedAngles = current.visualRotationSteps.toMutableList()
-        val after = result.state.board
-        updatedAngles[selected] = nearestAngleStep(
-            updatedAngles[selected],
-            after.cells[selected].normalizedRotation,
-        )
-        updatedAngles[index] = nearestAngleStep(
-            updatedAngles[index],
-            after.cells[index].normalizedRotation,
-        )
-
-        _uiState.value = current.copy(
-            session = result.state,
-            visualRotationSteps = updatedAngles,
-            selectedSwapIndex = null,
-            earnedStars = computeEarnedStars(result.state),
         )
     }
 

@@ -16,14 +16,19 @@ data class LevelConfig(
     val minOptimalMoves: Int,
     val isDaily: Boolean = false,
     val dailyDateKey: String? = null,
+    /** When non-null, generates a connected 3x3 composition puzzle instead of random motifs. */
+    val compositionId: CompositionId? = null,
 ) {
     init {
         require(size in 3..5) { "Supported board sizes are 3, 4, 5; got $size" }
         require(distinctKindsTarget >= 2) { "Need at least 2 distinct tile kinds" }
-        require(minMismatchedTiles >= 2) { "At least 2 tiles must differ from target" }
+        require(minMismatchedTiles >= 1) { "At least 1 tile must differ from target" }
         require(minOptimalMoves >= 1) { "Minimum optimal moves must be >= 1" }
         if (!swapsEnabled) {
             require(swapScrambleCount == 0) { "Swap scramble count must be 0 when swaps disabled" }
+        }
+        if (compositionId != null) {
+            require(size == 3) { "CompositionId currently supports 3x3 boards only; got ${size}x$size" }
         }
     }
 }
@@ -99,6 +104,13 @@ data class GameSessionState(
 
     val canUseHint: Boolean
         get() = hintsAvailable > 0 && !isSolved && board.mismatchedIndices(puzzle.target).isNotEmpty()
+
+    /**
+     * Returns true when a tile is 4-fold symmetric and therefore never needs rotating
+     * (shown with a subtle fixed marker so players know tapping won't spin it).
+     */
+    fun isFixedSymmetric(index: Int): Boolean =
+        index in board.cells.indices && board.cells[index].kind.symmetryPeriod == 1
 
     companion object {
         const val INITIAL_FREE_HINTS = 3

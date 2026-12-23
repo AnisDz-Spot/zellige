@@ -10,3 +10,22 @@
 local.properties
 *.jks
 *.keystore
+# Gradle
+.gradle/
+**/build/
+
+# Android generated files
+*.apk
+*.aab
+*.dex
+*.class
+*.jar
+
+# IDE
+.idea/
+*.iml
+local.properties
+
+# OS
+.DS_Store
+Thumbs.db

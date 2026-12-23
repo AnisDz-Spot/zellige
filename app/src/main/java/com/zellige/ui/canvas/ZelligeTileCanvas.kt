@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -54,11 +55,15 @@ private fun TilePalette.colors(): PaletteColors = when (this) {
 }
 
 /**
- * Pure Compose Canvas renderer for a single Zellige tile.
- * Draws crisp vector motifs with no image assets.
+ * Pure Compose Canvas renderer for a single Zellige tile (no image assets).
  *
- * [rotationDegrees] is applied clockwise around the tile center so callers
- * can pass animated cumulative angles (e.g., 0f -> 90f -> 180f -> 270f -> 360f).
+ * - If [kind.compositionPiece] is present (3x3 connected compositions), renders
+ *   the exact clipped slice from [drawZelligeComposition] rotated clockwise.
+ * - Otherwise (4x4 / 5x5 until their compositions are added), renders the
+ *   standalone procedural geometric motif.
+ *
+ * [seamlessProgress] ranges from `0f` (normal tile borders/corners) to `1f`
+ * (gaps and borders faded out for the solved seamless reveal).
  */
 @Composable
 fun ZelligeTile(
@@ -66,51 +71,102 @@ fun ZelligeTile(
     rotationDegrees: Float,
     modifier: Modifier = Modifier,
     isLocked: Boolean = false,
-    isSelected: Boolean = false,
+    isFixedSymmetric: Boolean = false,
+    isDropTarget: Boolean = false,
+    isDraggedSource: Boolean = false,
     isTargetPreview: Boolean = false,
+    seamlessProgress: Float = 0f,
 ) {
+    val piece = kind.compositionPiece
     val palette = kind.palette.colors()
+    val seamAlpha = (1f - seamlessProgress).coerceIn(0f, 1f)
+
     Canvas(modifier = modifier) {
         val side = min(size.width, size.height)
-        val cornerPx = side * 0.12f
-
-        // Base glazed tile surface
-        drawRoundRect(
-            color = palette.background,
-            cornerRadius = CornerRadius(cornerPx, cornerPx),
-        )
-
-        // Inner geometric motif rotated smoothly clockwise
-        withTransform({
-            clipPath(
-                Path().apply {
-                    addRoundRect(
-                        androidx.compose.ui.geometry.RoundRect(
-                            left = 0f,
-                            top = 0f,
-                            right = size.width,
-                            bottom = size.height,
-                            cornerRadius = CornerRadius(cornerPx, cornerPx),
-                        )
-                    )
-                }
-            )
-            rotate(degrees = rotationDegrees, pivot = center)
-        }) {
-            drawMotif(kind.motif, palette, side)
+        val cornerPx = if (piece != null) {
+            side * 0.08f * seamAlpha
+        } else {
+            side * 0.12f * seamAlpha
         }
 
-        // Crisp ceramic rim
-        val rimStroke = if (isTargetPreview) maxOf(1f, side * 0.03f) else maxOf(1.5f, side * 0.035f)
-        drawRoundRect(
-            color = palette.rim.copy(alpha = 0.72f),
-            cornerRadius = CornerRadius(cornerPx, cornerPx),
-            style = Stroke(width = rimStroke),
-        )
+        val clipPath = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = 0f,
+                    top = 0f,
+                    right = size.width,
+                    bottom = size.height,
+                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                )
+            )
+        }
 
-        // Subtle selection frame for swap mode
-        if (isSelected) {
-            val selStroke = maxOf(3f, side * 0.075f)
+        if (piece != null) {
+            val comp = piece.compositionId.toUiComposition()
+            val fullSide = side * 3f
+            withTransform({
+                clipPath(clipPath)
+                rotate(degrees = rotationDegrees, pivot = center)
+                translate(left = -piece.sourceCol * side, top = -piece.sourceRow * side)
+            }) {
+                drawZelligeComposition(comp, fullSide)
+            }
+
+            if (seamAlpha > 0.01f && !isTargetPreview) {
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.24f * seamAlpha),
+                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                    style = Stroke(width = maxOf(1.2f, side * 0.02f)),
+                )
+            } else if (seamAlpha > 0.01f && isTargetPreview) {
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.16f * seamAlpha),
+                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                    style = Stroke(width = maxOf(0.8f, side * 0.018f)),
+                )
+            }
+        } else {
+            // Standalone procedural motif tile (4x4 / 5x5)
+            drawRoundRect(
+                color = palette.background,
+                cornerRadius = CornerRadius(cornerPx, cornerPx),
+            )
+            withTransform({
+                clipPath(clipPath)
+                rotate(degrees = rotationDegrees, pivot = center)
+            }) {
+                drawMotif(kind.motif, palette, side)
+            }
+            if (seamAlpha > 0.01f) {
+                val rimStroke = if (isTargetPreview) maxOf(1f, side * 0.03f) else maxOf(1.5f, side * 0.035f)
+                drawRoundRect(
+                    color = palette.rim.copy(alpha = 0.72f * seamAlpha),
+                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                    style = Stroke(width = rimStroke),
+                )
+            }
+        }
+
+        // Dim original cell faintly while its tile is being dragged
+        if (isDraggedSource) {
+            drawRoundRect(
+                color = ZelligeColors.Ivory.copy(alpha = 0.45f),
+                cornerRadius = CornerRadius(cornerPx, cornerPx),
+            )
+        }
+
+        // Subtle fixed marker for 4-fold symmetric tiles that never need rotating
+        if (isFixedSymmetric && !isTargetPreview && !isLocked && seamAlpha > 0.2f) {
+            drawFixedSymmetricMarker(side, alpha = seamAlpha * 0.75f)
+        }
+
+        // Bold drop-target highlight during drag-to-swap
+        if (isDropTarget) {
+            val selStroke = maxOf(4f, side * 0.085f)
+            drawRoundRect(
+                color = ZelligeColors.GoldBright.copy(alpha = 0.28f),
+                cornerRadius = CornerRadius(cornerPx, cornerPx),
+            )
             drawRoundRect(
                 color = ZelligeColors.GoldBright,
                 cornerRadius = CornerRadius(cornerPx, cornerPx),
@@ -119,43 +175,37 @@ fun ZelligeTile(
             drawRoundRect(
                 color = ZelligeColors.DeepBlueDark,
                 cornerRadius = CornerRadius(cornerPx, cornerPx),
-                style = Stroke(width = selStroke * 0.35f),
+                style = Stroke(width = selStroke * 0.3f),
             )
         }
 
-        // Subtle lock indicator for hinted tiles (not drawn on target previews)
-        if (isLocked && !isTargetPreview) {
+        // Subtle lock indicator for hinted tiles (fades out on seamless win reveal)
+        if (isLocked && !isTargetPreview && seamAlpha > 0.05f) {
             val lockStroke = maxOf(2.5f, side * 0.06f)
             drawRoundRect(
-                color = ZelligeColors.LockAmber,
+                color = ZelligeColors.LockAmber.copy(alpha = seamAlpha),
                 cornerRadius = CornerRadius(cornerPx, cornerPx),
                 style = Stroke(width = lockStroke),
             )
-            drawLockBadge(side)
+            drawLockBadge(side, alpha = seamAlpha)
         }
     }
 }
 
 private fun DrawScope.drawMotif(motif: TileMotif, p: PaletteColors, s: Float) {
     when (motif) {
-        // ---- Asymmetric (period 4) — unmistakable in every 90° orientation ----
         TileMotif.CORNER_PETAL -> drawCornerPetal(p, s)
         TileMotif.DIAGONAL_SPLIT -> drawDiagonalSplit(p, s)
         TileMotif.L_INTERLACE -> drawLInterlace(p, s)
         TileMotif.DIRECTIONAL_CHEVRON -> drawDirectionalChevron(p, s)
-
-        // ---- 2-fold symmetric (period 2) — horizontal vs vertical ----
         TileMotif.TWIN_BAND -> drawTwinBand(p, s)
         TileMotif.HOURGLASS -> drawHourglass(p, s)
         TileMotif.DUAL_DIAMOND -> drawDualDiamond(p, s)
-
-        // ---- 4-fold symmetric (period 1) — identical at all 90° turns ----
         TileMotif.EIGHT_STAR -> drawEightStar(p, s)
         TileMotif.CROSS_ROSETTE -> drawCrossRosette(p, s)
     }
 }
 
-/** Bold quarter-fan anchored in the TOP-LEFT corner with a bright corner pearl. */
 private fun DrawScope.drawCornerPetal(p: PaletteColors, s: Float) {
     drawArc(
         color = p.primary,
@@ -165,7 +215,6 @@ private fun DrawScope.drawCornerPetal(p: PaletteColors, s: Float) {
         topLeft = Offset(-s * 0.78f, -s * 0.78f),
         size = Size(s * 1.56f, s * 1.56f),
     )
-    // Contrasting sweeping rib along the arc edge
     drawArc(
         color = p.accent,
         startAngle = 0f,
@@ -175,21 +224,10 @@ private fun DrawScope.drawCornerPetal(p: PaletteColors, s: Float) {
         size = Size(s * 1.24f, s * 1.24f),
         style = Stroke(width = s * 0.085f),
     )
-    // Bright pearl strictly in top-left quadrant
-    drawCircle(
-        color = p.accent,
-        radius = s * 0.145f,
-        center = Offset(s * 0.24f, s * 0.24f),
-    )
-    // Small contrasting pip in bottom-right corner
-    drawCircle(
-        color = p.primary,
-        radius = s * 0.08f,
-        center = Offset(s * 0.80f, s * 0.80f),
-    )
+    drawCircle(color = p.accent, radius = s * 0.145f, center = Offset(s * 0.24f, s * 0.24f))
+    drawCircle(color = p.primary, radius = s * 0.08f, center = Offset(s * 0.80f, s * 0.80f))
 }
 
-/** Diagonal half-fill (top-left solid) with crisp stripe and top-left pip. */
 private fun DrawScope.drawDiagonalSplit(p: PaletteColors, s: Float) {
     val tri = Path().apply {
         moveTo(0f, 0f)
@@ -198,8 +236,6 @@ private fun DrawScope.drawDiagonalSplit(p: PaletteColors, s: Float) {
         close()
     }
     drawPath(path = tri, color = p.primary)
-
-    // Bold accent band along the diagonal
     drawLine(
         color = p.accent,
         start = Offset(s * 0.02f, s * 0.98f),
@@ -207,32 +243,13 @@ private fun DrawScope.drawDiagonalSplit(p: PaletteColors, s: Float) {
         strokeWidth = s * 0.085f,
         cap = StrokeCap.Butt,
     )
-
-    // Top-left anchor diamond
-    drawDiamond(
-        center = Offset(s * 0.27f, s * 0.27f),
-        rx = s * 0.13f,
-        ry = s * 0.13f,
-        color = p.accent,
-    )
+    drawDiamond(Offset(s * 0.27f, s * 0.27f), s * 0.13f, s * 0.13f, p.accent)
 }
 
-/** Thick architectural L-frame along TOP and LEFT edges, plus bottom-right gem. */
 private fun DrawScope.drawLInterlace(p: PaletteColors, s: Float) {
     val thickness = s * 0.30f
-    // Top bar
-    drawRect(
-        color = p.primary,
-        topLeft = Offset(0f, 0f),
-        size = Size(s, thickness),
-    )
-    // Left bar
-    drawRect(
-        color = p.primary,
-        topLeft = Offset(0f, 0f),
-        size = Size(thickness, s),
-    )
-    // Inner accent L-line
+    drawRect(color = p.primary, topLeft = Offset(0f, 0f), size = Size(s, thickness))
+    drawRect(color = p.primary, topLeft = Offset(0f, 0f), size = Size(thickness, s))
     val inset = thickness * 0.50f
     drawLine(
         color = p.accent,
@@ -248,22 +265,10 @@ private fun DrawScope.drawLInterlace(p: PaletteColors, s: Float) {
         strokeWidth = s * 0.065f,
         cap = StrokeCap.Round,
     )
-    // Opposite bottom-right gem
-    drawDiamond(
-        center = Offset(s * 0.68f, s * 0.68f),
-        rx = s * 0.18f,
-        ry = s * 0.18f,
-        color = p.primary,
-    )
-    drawDiamond(
-        center = Offset(s * 0.68f, s * 0.68f),
-        rx = s * 0.08f,
-        ry = s * 0.08f,
-        color = p.accent,
-    )
+    drawDiamond(Offset(s * 0.68f, s * 0.68f), s * 0.18f, s * 0.18f, p.primary)
+    drawDiamond(Offset(s * 0.68f, s * 0.68f), s * 0.08f, s * 0.08f, p.accent)
 }
 
-/** Bold geometric chevron/arrow pointing strictly UP (12 o'clock). */
 private fun DrawScope.drawDirectionalChevron(p: PaletteColors, s: Float) {
     val chevron = Path().apply {
         moveTo(s * 0.50f, s * 0.10f)
@@ -275,8 +280,6 @@ private fun DrawScope.drawDirectionalChevron(p: PaletteColors, s: Float) {
         close()
     }
     drawPath(path = chevron, color = p.primary)
-
-    // Secondary lower chevron bar to reinforce direction
     val stem = Path().apply {
         moveTo(s * 0.50f, s * 0.52f)
         lineTo(s * 0.72f, s * 0.84f)
@@ -285,36 +288,16 @@ private fun DrawScope.drawDirectionalChevron(p: PaletteColors, s: Float) {
         close()
     }
     drawPath(path = stem, color = p.accent)
-
-    // Tip pip right below apex
-    drawCircle(
-        color = p.accent,
-        radius = s * 0.075f,
-        center = Offset(s * 0.50f, s * 0.27f),
-    )
+    drawCircle(color = p.accent, radius = s * 0.075f, center = Offset(s * 0.50f, s * 0.27f))
 }
 
-/** Two parallel vertical bands with a slim center bar (2-fold symmetry). */
 private fun DrawScope.drawTwinBand(p: PaletteColors, s: Float) {
     val bandWidth = s * 0.22f
-    drawRect(
-        color = p.primary,
-        topLeft = Offset(s * 0.13f, 0f),
-        size = Size(bandWidth, s),
-    )
-    drawRect(
-        color = p.primary,
-        topLeft = Offset(s * 0.65f, 0f),
-        size = Size(bandWidth, s),
-    )
-    drawRect(
-        color = p.accent,
-        topLeft = Offset(s * 0.455f, s * 0.12f),
-        size = Size(s * 0.09f, s * 0.76f),
-    )
+    drawRect(color = p.primary, topLeft = Offset(s * 0.13f, 0f), size = Size(bandWidth, s))
+    drawRect(color = p.primary, topLeft = Offset(s * 0.65f, 0f), size = Size(bandWidth, s))
+    drawRect(color = p.accent, topLeft = Offset(s * 0.455f, s * 0.12f), size = Size(s * 0.09f, s * 0.76f))
 }
 
-/** Vertical hourglass (top & bottom triangles meeting at center, 2-fold symmetry). */
 private fun DrawScope.drawHourglass(p: PaletteColors, s: Float) {
     val top = Path().apply {
         moveTo(s * 0.12f, 0f)
@@ -330,33 +313,13 @@ private fun DrawScope.drawHourglass(p: PaletteColors, s: Float) {
     }
     drawPath(path = top, color = p.primary)
     drawPath(path = bottom, color = p.primary)
-
-    drawCircle(
-        color = p.accent,
-        radius = s * 0.11f,
-        center = Offset(s * 0.50f, s * 0.50f),
-    )
-    // Edge notch accents to emphasize vertical axis
-    drawRect(
-        color = p.accent,
-        topLeft = Offset(s * 0.38f, 0f),
-        size = Size(s * 0.24f, s * 0.09f),
-    )
-    drawRect(
-        color = p.accent,
-        topLeft = Offset(s * 0.38f, s * 0.91f),
-        size = Size(s * 0.24f, s * 0.09f),
-    )
+    drawCircle(color = p.accent, radius = s * 0.11f, center = Offset(s * 0.50f, s * 0.50f))
+    drawRect(color = p.accent, topLeft = Offset(s * 0.38f, 0f), size = Size(s * 0.24f, s * 0.09f))
+    drawRect(color = p.accent, topLeft = Offset(s * 0.38f, s * 0.91f), size = Size(s * 0.24f, s * 0.09f))
 }
 
-/** Tall vertical diamond with a crisp horizontal waist (2-fold symmetry). */
 private fun DrawScope.drawDualDiamond(p: PaletteColors, s: Float) {
-    drawDiamond(
-        center = Offset(s * 0.50f, s * 0.50f),
-        rx = s * 0.28f,
-        ry = s * 0.45f,
-        color = p.primary,
-    )
+    drawDiamond(Offset(s * 0.50f, s * 0.50f), s * 0.28f, s * 0.45f, p.primary)
     drawLine(
         color = p.accent,
         start = Offset(s * 0.08f, s * 0.50f),
@@ -364,66 +327,29 @@ private fun DrawScope.drawDualDiamond(p: PaletteColors, s: Float) {
         strokeWidth = s * 0.08f,
         cap = StrokeCap.Round,
     )
-    drawDiamond(
-        center = Offset(s * 0.50f, s * 0.50f),
-        rx = s * 0.10f,
-        ry = s * 0.18f,
-        color = p.accent,
-    )
+    drawDiamond(Offset(s * 0.50f, s * 0.50f), s * 0.10f, s * 0.18f, p.accent)
 }
 
-/** Classic 8-pointed Maghrebi Rub el Hizb star (4-fold symmetry). */
 private fun DrawScope.drawEightStar(p: PaletteColors, s: Float) {
     val sq = s * 0.54f
     val topLeft = Offset((s - sq) / 2f, (s - sq) / 2f)
-    drawRect(
-        color = p.primary,
-        topLeft = topLeft,
-        size = Size(sq, sq),
-    )
+    drawRect(color = p.primary, topLeft = topLeft, size = Size(sq, sq))
     rotate(degrees = 45f, pivot = Offset(s / 2f, s / 2f)) {
-        drawRect(
-            color = p.primary,
-            topLeft = topLeft,
-            size = Size(sq, sq),
-        )
+        drawRect(color = p.primary, topLeft = topLeft, size = Size(sq, sq))
     }
-    drawCircle(
-        color = p.accent,
-        radius = s * 0.15f,
-        center = Offset(s / 2f, s / 2f),
-    )
-    drawCircle(
-        color = p.background,
-        radius = s * 0.06f,
-        center = Offset(s / 2f, s / 2f),
-    )
+    drawCircle(color = p.accent, radius = s * 0.15f, center = Offset(s / 2f, s / 2f))
+    drawCircle(color = p.background, radius = s * 0.06f, center = Offset(s / 2f, s / 2f))
 }
 
-/** Symmetric 4-petal rosette pointing toward all 4 edges (4-fold symmetry). */
 private fun DrawScope.drawCrossRosette(p: PaletteColors, s: Float) {
     val c = Offset(s / 2f, s / 2f)
     for (angle in listOf(0f, 90f, 180f, 270f)) {
         rotate(degrees = angle, pivot = c) {
-            drawDiamond(
-                center = Offset(s * 0.50f, s * 0.25f),
-                rx = s * 0.135f,
-                ry = s * 0.19f,
-                color = p.primary,
-            )
+            drawDiamond(Offset(s * 0.50f, s * 0.25f), s * 0.135f, s * 0.19f, p.primary)
         }
     }
-    drawCircle(
-        color = p.accent,
-        radius = s * 0.145f,
-        center = c,
-    )
-    drawDiamond(
-        center = c,
-        rx = s * 0.075f,
-        ry = s * 0.075f,
-        color = p.background,
-    )
+    drawCircle(color = p.accent, radius = s * 0.145f, center = c)
+    drawDiamond(c, s * 0.075f, s * 0.075f, p.background)
 }
 
 private fun DrawScope.drawDiamond(center: Offset, rx: Float, ry: Float, color: Color) {
@@ -437,26 +363,38 @@ private fun DrawScope.drawDiamond(center: Offset, rx: Float, ry: Float, color: C
     drawPath(path = path, color = color)
 }
 
+/** Subtle brass corner rivet signifying a 4-fold symmetric tile that stays fixed. */
+private fun DrawScope.drawFixedSymmetricMarker(s: Float, alpha: Float) {
+    val r = maxOf(2.5f, s * 0.048f)
+    val inset = r * 2.1f
+    val centers = listOf(
+        Offset(inset, inset),
+        Offset(s - inset, inset),
+        Offset(s - inset, s - inset),
+        Offset(inset, s - inset),
+    )
+    for (pt in centers) {
+        drawCircle(color = ZelligeColors.DeepBlueDark.copy(alpha = 0.55f * alpha), radius = r * 1.25f, center = pt)
+        drawCircle(color = ZelligeColors.Ivory.copy(alpha = alpha), radius = r * 0.72f, center = pt)
+    }
+}
+
 /** Tiny corner padlock badge drawn with Canvas primitives on hint-locked tiles. */
-private fun DrawScope.drawLockBadge(s: Float) {
+private fun DrawScope.drawLockBadge(s: Float, alpha: Float) {
     val badgeR = s * 0.14f
     val cx = s - badgeR * 1.15f
     val cy = badgeR * 1.15f
-    drawCircle(
-        color = ZelligeColors.LockAmber,
-        radius = badgeR,
-        center = Offset(cx, cy),
-    )
+    drawCircle(color = ZelligeColors.LockAmber.copy(alpha = alpha), radius = badgeR, center = Offset(cx, cy))
     val bodyW = badgeR * 0.96f
     val bodyH = badgeR * 0.72f
     drawRoundRect(
-        color = ZelligeColors.DeepBlueDark,
+        color = ZelligeColors.DeepBlueDark.copy(alpha = alpha),
         topLeft = Offset(cx - bodyW / 2f, cy - bodyH * 0.15f),
         size = Size(bodyW, bodyH),
         cornerRadius = CornerRadius(badgeR * 0.18f, badgeR * 0.18f),
     )
     drawArc(
-        color = ZelligeColors.DeepBlueDark,
+        color = ZelligeColors.DeepBlueDark.copy(alpha = alpha),
         startAngle = 180f,
         sweepAngle = 180f,
         useCenter = false,

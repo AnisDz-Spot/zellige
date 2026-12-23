@@ -1,14 +1,21 @@
 package com.zellige.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,10 +27,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,44 +41,86 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import com.zellige.BuildConfig
 import com.zellige.R
 import com.zellige.core.model.Board
+import com.zellige.core.model.GameSessionState
 import com.zellige.ui.canvas.ZelligeTile
+import com.zellige.ui.canvas.toUiComposition
 import com.zellige.ui.theme.ZelligeColors
 import com.zellige.ui.vm.GameUiState
 import com.zellige.ui.vm.GameViewModel
+import com.zellige.ui.vm.TutorialHint
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Composable
 fun GameScreen(
     uiState: GameUiState,
     onTileTapped: (Int) -> Unit,
+    onSwapTiles: (Int, Int) -> Unit,
     onUndo: () -> Unit,
     onRestart: () -> Unit,
     onHint: () -> Unit,
-    onToggleSwapMode: () -> Unit,
     onSelectDebugLevel: (Int) -> Unit,
+    onOpenGallery: () -> Unit = {},
 ) {
+    // Win reveal choreography: fade gaps out to 0 -> admire full seamless art -> show stars dialog.
+    val seamlessProgress by animateFloatAsState(
+        targetValue = if (uiState.isSolved) 1f else 0f,
+        animationSpec = tween(durationMillis = if (uiState.isSolved) 700 else 180, easing = FastOutSlowInEasing),
+        label = "win_seamless_reveal",
+    )
+
+    var showWinDialog by remember(uiState.boardGeneration, uiState.isSolved) { mutableStateOf(false) }
+    LaunchedEffect(uiState.isSolved, uiState.boardGeneration) {
+        if (uiState.isSolved) {
+            delay(1150L)
+            showWinDialog = true
+        } else {
+            showWinDialog = false
+        }
+    }
+
+    val groutColor = uiState.session.puzzle.target.cells.firstOrNull()
+        ?.kind?.compositionPiece?.compositionId?.toUiComposition()?.groutColor
+        ?: ZelligeColors.Grout
+
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -92,6 +141,7 @@ fun GameScreen(
                 DebugLevelPicker(
                     selectedLevel = uiState.levelNumber,
                     onSelectLevel = onSelectDebugLevel,
+                    onOpenGallery = onOpenGallery,
                 )
             }
 
@@ -108,8 +158,6 @@ fun GameScreen(
                 val availW = maxWidth
                 val labelAndGap = 42.dp
 
-                // Allocate ~30% of available height to target, ~64% to main board,
-                // capped by available width so square grids always stay cleanly inside bounds.
                 val targetSide = min(availW * 0.48f, (availH - labelAndGap) * 0.30f)
                     .coerceAtLeast(96.dp)
                     .coerceAtMost(170.dp)
@@ -130,18 +178,23 @@ fun GameScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         TargetBoardPreview(
                             board = uiState.session.puzzle.target,
+                            groutColor = groutColor,
                             boardSizeDp = targetSide,
                         )
                     }
 
                     key(uiState.boardGeneration) {
                         PlayableBoard(
-                            board = uiState.session.board,
+                            session = uiState.session,
                             visualRotationSteps = uiState.visualRotationSteps,
-                            lockedIndices = uiState.session.lockedIndices,
-                            selectedSwapIndex = uiState.selectedSwapIndex,
+                            swapsEnabled = uiState.swapsEnabled,
+                            isSolved = uiState.isSolved,
+                            seamlessProgress = seamlessProgress,
+                            groutColor = groutColor,
                             boardSizeDp = boardSide,
+                            activeTutorial = uiState.activeTutorial,
                             onTileTapped = onTileTapped,
+                            onSwapTiles = onSwapTiles,
                         )
                     }
                 }
@@ -158,12 +211,11 @@ fun GameScreen(
                 onUndo = onUndo,
                 onRestart = onRestart,
                 onHint = onHint,
-                onToggleSwapMode = onToggleSwapMode,
             )
         }
     }
 
-    if (uiState.isSolved) {
+    if (showWinDialog && uiState.isSolved) {
         WinDialog(
             uiState = uiState,
             onReplay = onRestart,
@@ -236,6 +288,7 @@ private fun HeaderBar(uiState: GameUiState) {
 private fun DebugLevelPicker(
     selectedLevel: Int,
     onSelectLevel: (Int) -> Unit,
+    onOpenGallery: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -246,7 +299,7 @@ private fun DebugLevelPicker(
             text = stringResource(R.string.debug_label),
             style = MaterialTheme.typography.labelSmall,
             color = ZelligeColors.MutedInk,
-            modifier = Modifier.padding(end = 6.dp),
+            modifier = Modifier.padding(end = 4.dp),
         )
         GameViewModel.DEBUG_LEVELS.forEach { level ->
             FilterChip(
@@ -271,19 +324,46 @@ private fun DebugLevelPicker(
                     selectedBorderColor = ZelligeColors.DeepBlue,
                 ),
                 modifier = Modifier
-                    .padding(horizontal = 3.dp)
+                    .padding(horizontal = 2.dp)
                     .height(30.dp),
             )
         }
+        FilterChip(
+            selected = false,
+            onClick = onOpenGallery,
+            label = {
+                Text(
+                    text = stringResource(R.string.action_gallery),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            },
+            colors = FilterChipDefaults.filterChipColors(
+                containerColor = ZelligeColors.Ochre,
+                labelColor = ZelligeColors.Ivory,
+            ),
+            border = FilterChipDefaults.filterChipBorder(
+                enabled = true,
+                selected = false,
+                borderColor = ZelligeColors.Ochre,
+                selectedBorderColor = ZelligeColors.Ochre,
+            ),
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .height(30.dp),
+        )
     }
 }
 
 @Composable
 private fun TargetBoardPreview(
     board: Board,
+    groutColor: Color,
     boardSizeDp: Dp,
 ) {
-    val gap = when (board.size) {
+    val isConnected = board.cells.firstOrNull()?.kind?.compositionPiece != null
+    val gap = if (isConnected) 0.dp else when (board.size) {
         3 -> 3.dp
         4 -> 2.5.dp
         else -> 2.dp
@@ -292,9 +372,9 @@ private fun TargetBoardPreview(
         modifier = Modifier
             .size(boardSizeDp)
             .clip(RoundedCornerShape(12.dp))
-            .background(ZelligeColors.Grout)
+            .background(groutColor)
             .border(1.5.dp, ZelligeColors.DeepBlue.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-            .padding(gap + 2.dp),
+            .padding(if (isConnected) 0.dp else gap + 2.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -313,6 +393,7 @@ private fun TargetBoardPreview(
                             kind = tile.kind,
                             rotationDegrees = tile.normalizedRotation * 90f,
                             isTargetPreview = true,
+                            seamlessProgress = if (isConnected) 1f else 0f,
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(1f),
@@ -326,86 +407,347 @@ private fun TargetBoardPreview(
 
 @Composable
 private fun PlayableBoard(
-    board: Board,
+    session: GameSessionState,
     visualRotationSteps: List<Int>,
-    lockedIndices: Set<Int>,
-    selectedSwapIndex: Int?,
+    swapsEnabled: Boolean,
+    isSolved: Boolean,
+    seamlessProgress: Float,
+    groutColor: Color,
     boardSizeDp: Dp,
+    activeTutorial: TutorialHint?,
     onTileTapped: (Int) -> Unit,
+    onSwapTiles: (Int, Int) -> Unit,
 ) {
-    val gap = when (board.size) {
+    val board = session.board
+    val size = board.size
+    val density = LocalDensity.current
+    val baseGapDp = when (size) {
         3 -> 6.dp
         4 -> 5.dp
         else -> 3.5.dp
     }
+    val basePadDp = baseGapDp + 2.dp
+    val seamScale = (1f - seamlessProgress).coerceIn(0f, 1f)
+    val animatedGapDp = baseGapDp * seamScale
+    val animatedPadDp = basePadDp * seamScale
+
+    val boardPx = with(density) { boardSizeDp.toPx() }
+    val padPx = with(density) { animatedPadDp.toPx() }
+    val gapPx = with(density) { animatedGapDp.toPx() }
+    val innerPx = (boardPx - padPx * 2f).coerceAtLeast(1f)
+    val tilePx = ((innerPx - gapPx * (size - 1)) / size).coerceAtLeast(1f)
+    val dragThresholdPx = with(density) { 12.dp.toPx() }
+
+    // Drag gesture state
+    var draggedIndex by remember { mutableStateOf<Int?>(null) }
+    var dragFingerOffset by remember { mutableStateOf(Offset.Zero) }
+    var dropTargetIndex by remember { mutableStateOf<Int?>(null) }
+
+    val latestSession by rememberUpdatedState(session)
+    val latestSwapsEnabled by rememberUpdatedState(swapsEnabled)
+    val latestIsSolved by rememberUpdatedState(isSolved)
+    val latestOnTap by rememberUpdatedState(onTileTapped)
+    val latestOnSwap by rememberUpdatedState(onSwapTiles)
+    val latestTilePx by rememberUpdatedState(tilePx)
+    val latestPadPx by rememberUpdatedState(padPx)
+    val latestGapPx by rememberUpdatedState(gapPx)
+
+    fun hitTest(pos: Offset): Int? {
+        val localX = pos.x - latestPadPx
+        val localY = pos.y - latestPadPx
+        val stride = latestTilePx + latestGapPx
+        if (localX < 0f || localY < 0f) return null
+        val col = (localX / stride).toInt()
+        val row = (localY / stride).toInt()
+        if (row !in 0 until size || col !in 0 until size) return null
+        return row * size + col
+    }
+
+    fun cellCenter(index: Int): Offset {
+        val r = index / size
+        val c = index % size
+        val stride = tilePx + gapPx
+        return Offset(
+            x = padPx + c * stride + tilePx / 2f,
+            y = padPx + r * stride + tilePx / 2f,
+        )
+    }
+
     Box(
         modifier = Modifier
             .size(boardSizeDp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(ZelligeColors.Grout)
-            .border(2.dp, ZelligeColors.WarmBorder, RoundedCornerShape(16.dp))
-            .padding(gap + 3.dp),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            for (row in 0 until board.size) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                ) {
-                    for (col in 0 until board.size) {
-                        val index = board.indexOf(row, col)
-                        val tile = board.cells[index]
-                        val stepCount = visualRotationSteps.getOrElse(index) { tile.normalizedRotation }
-                        val animatedAngle by animateFloatAsState(
-                            targetValue = stepCount * 90f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMedium,
-                            ),
-                            label = "tile_rot_$index",
-                        )
-                        val interactionSource = remember(index) { MutableInteractionSource() }
-                        ZelligeTile(
-                            kind = tile.kind,
-                            rotationDegrees = animatedAngle,
-                            isLocked = index in lockedIndices,
-                            isSelected = index == selectedSwapIndex,
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1f)
-                                .clickable(
-                                    interactionSource = interactionSource,
-                                    indication = null,
-                                ) { onTileTapped(index) },
-                        )
+            .clip(RoundedCornerShape(14.dp))
+            .background(groutColor)
+            .border(
+                width = 2.dp,
+                color = if (isSolved) ZelligeColors.GoldBright else ZelligeColors.WarmBorder,
+                shape = RoundedCornerShape(14.dp),
+            )
+            .pointerInput(size, latestSwapsEnabled) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (latestIsSolved) return@awaitEachGesture
+                    val startIndex = hitTest(down.position) ?: return@awaitEachGesture
+
+                    val locked = startIndex in latestSession.lockedIndices
+                    var movedBeyondThreshold = false
+                    var totalDrag = Offset.Zero
+                    var currentPos = down.position
+                    val canDrag = latestSwapsEnabled && !locked
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        val delta = change.positionChange()
+                        currentPos = change.position
+                        totalDrag += delta
+                        if (canDrag && !movedBeyondThreshold && totalDrag.getDistance() > dragThresholdPx) {
+                            movedBeyondThreshold = true
+                            draggedIndex = startIndex
+                        }
+                        if (movedBeyondThreshold) {
+                            dragFingerOffset = currentPos
+                            val hover = hitTest(currentPos)
+                            dropTargetIndex = if (
+                                hover != null &&
+                                hover != startIndex &&
+                                hover !in latestSession.lockedIndices
+                            ) {
+                                hover
+                            } else {
+                                null
+                            }
+                            change.consume()
+                        }
+                    }
+
+                    if (movedBeyondThreshold) {
+                        val target = dropTargetIndex
+                        draggedIndex = null
+                        dropTargetIndex = null
+                        if (target != null && target != startIndex) {
+                            latestOnSwap(startIndex, target)
+                        }
+                    } else if (!locked) {
+                        latestOnTap(startIndex)
                     }
                 }
+            },
+    ) {
+        // Static grid tiles positioned precisely according to animated gap/pad
+        for (row in 0 until size) {
+            for (col in 0 until size) {
+                val index = row * size + col
+                val tile = board.cells[index]
+                val stepCount = visualRotationSteps.getOrElse(index) { tile.normalizedRotation }
+                val animatedAngle by animateFloatAsState(
+                    targetValue = stepCount * 90f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                    label = "tile_rot_$index",
+                )
+                val xPx = padPx + col * (tilePx + gapPx)
+                val yPx = padPx + row * (tilePx + gapPx)
+                val tileDp = with(density) { tilePx.toDp() }
+
+                ZelligeTile(
+                    kind = tile.kind,
+                    rotationDegrees = animatedAngle,
+                    isLocked = index in session.lockedIndices,
+                    isFixedSymmetric = session.isFixedSymmetric(index),
+                    isDropTarget = index == dropTargetIndex,
+                    isDraggedSource = index == draggedIndex,
+                    seamlessProgress = seamlessProgress,
+                    modifier = Modifier
+                        .offset { IntOffset(xPx.roundToInt(), yPx.roundToInt()) }
+                        .size(tileDp),
+                )
             }
+        }
+
+        // Floating dragged tile following the player's finger
+        val activeDrag = draggedIndex
+        if (activeDrag != null && activeDrag in board.cells.indices) {
+            val tile = board.cells[activeDrag]
+            val stepCount = visualRotationSteps.getOrElse(activeDrag) { tile.normalizedRotation }
+            val tileDp = with(density) { tilePx.toDp() }
+            val drawX = dragFingerOffset.x - tilePx / 2f
+            val drawY = dragFingerOffset.y - tilePx / 2f
+
+            Box(
+                modifier = Modifier
+                    .zIndex(10f)
+                    .offset { IntOffset(drawX.roundToInt(), drawY.roundToInt()) }
+                    .size(tileDp)
+                    .graphicsLayer {
+                        scaleX = 1.09f
+                        scaleY = 1.09f
+                    }
+                    .shadow(elevation = 10.dp, shape = RoundedCornerShape(8.dp)),
+            ) {
+                ZelligeTile(
+                    kind = tile.kind,
+                    rotationDegrees = stepCount * 90f,
+                    isFixedSymmetric = session.isFixedSymmetric(activeDrag),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        // Animated tutorial pointer directly over a wrong tile (Level 1 tap / Level 11 drag)
+        if (activeTutorial != null && !isSolved && draggedIndex == null) {
+            TutorialFingerOverlay(
+                tutorial = activeTutorial,
+                tilePx = tilePx,
+                cellCenter = ::cellCenter,
+            )
         }
     }
 }
 
 @Composable
+private fun TutorialFingerOverlay(
+    tutorial: TutorialHint,
+    tilePx: Float,
+    cellCenter: (Int) -> Offset,
+) {
+    val transition = rememberInfiniteTransition(label = "tutorial_finger")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = when (tutorial) {
+                    is TutorialHint.TapToRotate -> 1100
+                    is TutorialHint.DragToSwap -> 1700
+                },
+                easing = LinearEasing,
+            ),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "finger_progress",
+    )
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(20f),
+    ) {
+        when (tutorial) {
+            is TutorialHint.TapToRotate -> {
+                val center = cellCenter(tutorial.targetIndex)
+                // Gentle pulsing highlight ring around the wrong tile
+                val pulse = if (progress < 0.5f) progress * 2f else (1f - progress) * 2f
+                drawCircle(
+                    color = ZelligeColors.GoldBright.copy(alpha = 0.25f + 0.55f * (1f - pulse)),
+                    radius = tilePx * (0.28f + 0.16f * pulse),
+                    center = center,
+                    style = Stroke(width = 4.dp.toPx()),
+                )
+                // Tap press bobbing offset
+                val bob = sin(progress * PI.toFloat() * 2f) * tilePx * 0.06f
+                drawPointerHand(
+                    tip = Offset(center.x + tilePx * 0.04f, center.y + tilePx * 0.06f + bob),
+                    scale = (tilePx / 110f).coerceIn(0.65f, 1.1f),
+                )
+            }
+            is TutorialHint.DragToSwap -> {
+                val from = cellCenter(tutorial.fromIndex)
+                val to = cellCenter(tutorial.toIndex)
+                val moveT = ((progress - 0.15f) / 0.65f).coerceIn(0f, 1f)
+                val eased = FastOutSlowInEasing.transform(moveT)
+                val tip = Offset(
+                    x = from.x + (to.x - from.x) * eased,
+                    y = from.y + (to.y - from.y) * eased,
+                )
+                // Soft dashed guide arrow between wrong tile and target slot
+                drawLine(
+                    color = ZelligeColors.GoldBright.copy(alpha = 0.85f),
+                    start = from,
+                    end = to,
+                    strokeWidth = 4.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+                drawCircle(
+                    color = ZelligeColors.GoldBright,
+                    radius = 7.dp.toPx(),
+                    center = to,
+                )
+                drawPointerHand(
+                    tip = tip,
+                    scale = (tilePx / 110f).coerceIn(0.65f, 1.1f),
+                )
+            }
+        }
+    }
+}
+
+/** Clean Canvas-drawn pointing finger anchored at [tip]. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPointerHand(
+    tip: Offset,
+    scale: Float,
+) {
+    val u = 22f * scale
+    // Shadow
+    drawCircle(
+        color = Color.Black.copy(alpha = 0.28f),
+        radius = u * 0.72f,
+        center = Offset(tip.x + u * 0.22f, tip.y + u * 0.82f),
+    )
+    // Index finger + palm silhouette
+    val hand = Path().apply {
+        moveTo(tip.x, tip.y)
+        lineTo(tip.x - u * 0.26f, tip.y + u * 0.26f)
+        lineTo(tip.x - u * 0.26f, tip.y + u * 0.88f)
+        lineTo(tip.x - u * 0.56f, tip.y + u * 0.74f)
+        lineTo(tip.x - u * 0.66f, tip.y + u * 0.92f)
+        lineTo(tip.x - u * 0.16f, tip.y + u * 1.48f)
+        lineTo(tip.x + u * 0.58f, tip.y + u * 1.48f)
+        lineTo(tip.x + u * 0.68f, tip.y + u * 0.88f)
+        lineTo(tip.x + u * 0.26f, tip.y + u * 0.68f)
+        lineTo(tip.x + u * 0.26f, tip.y + u * 0.26f)
+        close()
+    }
+    drawPath(hand, color = ZelligeColors.Ivory)
+    drawPath(
+        hand,
+        color = ZelligeColors.DeepBlueDark,
+        style = Stroke(width = 3f * scale, join = StrokeJoin.Round, cap = StrokeCap.Round),
+    )
+    // Subtle fingertip highlight ring
+    drawRoundRect(
+        color = ZelligeColors.Ochre,
+        topLeft = Offset(tip.x - u * 0.12f, tip.y + u * 0.12f),
+        size = Size(u * 0.24f, u * 0.20f),
+        cornerRadius = CornerRadius(u * 0.08f, u * 0.08f),
+    )
+}
+
+@Composable
 private fun ModeHintBanner(uiState: GameUiState) {
-    val message = when {
-        uiState.isSwapMode && uiState.selectedSwapIndex != null ->
-            stringResource(R.string.mode_swap_second)
-        uiState.isSwapMode ->
-            stringResource(R.string.mode_swap_first)
-        uiState.usedHint ->
-            stringResource(R.string.hint_cap_notice)
-        else ->
-            stringResource(R.string.mode_rotate_hint)
+    val message = when (uiState.activeTutorial) {
+        is TutorialHint.TapToRotate -> stringResource(R.string.tutorial_tap_to_rotate)
+        is TutorialHint.DragToSwap -> stringResource(R.string.tutorial_drag_to_swap)
+        null -> when {
+            uiState.usedHint -> stringResource(R.string.hint_cap_notice)
+            uiState.swapsEnabled -> stringResource(R.string.mode_rotate_and_swap_hint)
+            else -> stringResource(R.string.mode_rotate_hint)
+        }
     }
     Text(
         text = message,
-        style = MaterialTheme.typography.labelSmall,
-        color = if (uiState.isSwapMode) ZelligeColors.EmeraldDark else ZelligeColors.MutedInk,
+        style = if (uiState.activeTutorial != null) {
+            MaterialTheme.typography.titleSmall
+        } else {
+            MaterialTheme.typography.labelSmall
+        },
+        color = if (uiState.activeTutorial != null) ZelligeColors.DeepBlue else ZelligeColors.MutedInk,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -417,7 +759,6 @@ private fun ActionControlsRow(
     onUndo: () -> Unit,
     onRestart: () -> Unit,
     onHint: () -> Unit,
-    onToggleSwapMode: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -428,7 +769,7 @@ private fun ActionControlsRow(
             onClick = onUndo,
             enabled = uiState.canUndo,
             shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
             border = BorderStroke(
                 1.dp,
                 if (uiState.canUndo) ZelligeColors.DeepBlue else ZelligeColors.WarmBorder,
@@ -446,7 +787,7 @@ private fun ActionControlsRow(
         OutlinedButton(
             onClick = onRestart,
             shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
             border = BorderStroke(1.dp, ZelligeColors.DeepBlue),
             modifier = Modifier.weight(1f),
         ) {
@@ -458,43 +799,11 @@ private fun ActionControlsRow(
             )
         }
 
-        if (uiState.swapsEnabled) {
-            Button(
-                onClick = onToggleSwapMode,
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (uiState.isSwapMode) {
-                        ZelligeColors.Emerald
-                    } else {
-                        ZelligeColors.SandSurface
-                    },
-                    contentColor = if (uiState.isSwapMode) {
-                        ZelligeColors.Ivory
-                    } else {
-                        ZelligeColors.DeepBlue
-                    },
-                ),
-                border = BorderStroke(
-                    1.dp,
-                    if (uiState.isSwapMode) ZelligeColors.EmeraldDark else ZelligeColors.WarmBorder,
-                ),
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(
-                    text = stringResource(R.string.action_swap),
-                    maxLines = 1,
-                    softWrap = false,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-        }
-
         Button(
             onClick = onHint,
             enabled = uiState.canUseHint,
             shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = ZelligeColors.Ochre,
                 contentColor = ZelligeColors.Ivory,

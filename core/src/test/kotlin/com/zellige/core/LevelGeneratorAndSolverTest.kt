@@ -49,21 +49,34 @@ class LevelGeneratorAndSolverTest {
                 in 1..10 -> {
                     assertEquals("Level $n size", 3, cfg.size)
                     assertFalse("Level $n swaps disabled", cfg.swapsEnabled)
+                    assertTrue("Level $n should use connected 3x3 composition", cfg.compositionId != null)
                 }
                 in 11..20 -> {
                     assertEquals("Level $n size", 3, cfg.size)
                     assertTrue("Level $n swaps enabled", cfg.swapsEnabled)
+                    assertTrue("Level $n should use connected 3x3 composition", cfg.compositionId != null)
                 }
                 in 21..35 -> {
                     assertEquals("Level $n size", 4, cfg.size)
                     assertTrue("Level $n swaps enabled", cfg.swapsEnabled)
+                    assertEquals("Level $n keeps procedural tiles until 4x4 art", null, cfg.compositionId)
                 }
                 in 36..50 -> {
                     assertEquals("Level $n size", 5, cfg.size)
                     assertTrue("Level $n swaps enabled", cfg.swapsEnabled)
+                    assertEquals("Level $n keeps procedural tiles until 5x5 art", null, cfg.compositionId)
                 }
             }
         }
+    }
+
+    @Test
+    fun level1HasOneWrongTileAndLevel2HasTwoWrongTiles() {
+        val level1 = LevelCatalog.generateLevel(1)
+        val level2 = LevelCatalog.generateLevel(2)
+        assertEquals(1, level1.initialBoard.mismatchedIndices(level1.target).size)
+        assertEquals(2, level2.initialBoard.mismatchedIndices(level2.target).size)
+        assertTrue(level1.target.cells[4].kind.symmetryPeriod == 1)
     }
 
     @Test

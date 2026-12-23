@@ -1,8 +1,11 @@
 package com.zellige.core.generator
 
 import com.zellige.core.model.Board
+import com.zellige.core.model.CompositionId
+import com.zellige.core.model.CompositionPiece
 import com.zellige.core.model.LevelConfig
 import com.zellige.core.model.Puzzle
+import com.zellige.core.model.SymmetryPeriod
 import com.zellige.core.model.TileKind
 import com.zellige.core.model.TileMotif
 import com.zellige.core.model.TilePalette
@@ -62,6 +65,8 @@ object LevelGenerator {
     }
 
     private fun buildTargetBoard(config: LevelConfig, random: Random): Board {
+        config.compositionId?.let { return buildCompositionTarget(it) }
+
         val size = config.size
         val pickedKinds = pickKindsForLevel(config, random)
         val cells = MutableList(size * size) {
@@ -114,6 +119,70 @@ object LevelGenerator {
         }
 
         return Board(size, cells)
+    }
+
+    /**
+     * Builds the exact solved 3x3 board for a connected zellige composition.
+     * Symmetry periods match the on-device pixel-symmetry test:
+     * - Center tile: FOUR_FOLD (period 1)
+     * - Edge tiles: NONE (period 4, facing outward N/E/S/W)
+     * - Corner tiles: TWO_FOLD for FEZ_SALTIRE (straight diagonal band), NONE for the other 5.
+     */
+    private fun buildCompositionTarget(compositionId: CompositionId): Board {
+        val cornerPeriod = if (compositionId == CompositionId.FEZ_SALTIRE) {
+            SymmetryPeriod.TWO_FOLD
+        } else {
+            SymmetryPeriod.NONE
+        }
+
+        val centerKind = TileKind(
+            motif = TileMotif.EIGHT_STAR,
+            palette = TilePalette.BLUE_GOLD,
+            compositionPiece = CompositionPiece(
+                compositionId = compositionId,
+                groupId = "center",
+                sourceRow = 1,
+                sourceCol = 1,
+                symmetryPeriod = SymmetryPeriod.FOUR_FOLD,
+            ),
+        )
+        val edgeKind = TileKind(
+            motif = TileMotif.DIRECTIONAL_CHEVRON,
+            palette = TilePalette.EMERALD_IVORY,
+            compositionPiece = CompositionPiece(
+                compositionId = compositionId,
+                groupId = "edge",
+                sourceRow = 0,
+                sourceCol = 1,
+                symmetryPeriod = SymmetryPeriod.NONE,
+            ),
+        )
+        val cornerKind = TileKind(
+            motif = TileMotif.CORNER_PETAL,
+            palette = TilePalette.OCHRE_BLUE,
+            compositionPiece = CompositionPiece(
+                compositionId = compositionId,
+                groupId = "corner",
+                sourceRow = 0,
+                sourceCol = 0,
+                symmetryPeriod = cornerPeriod,
+            ),
+        )
+
+        val cells = if (compositionId == CompositionId.FEZ_SALTIRE) {
+            listOf(
+                TileState(cornerKind, 0), TileState(edgeKind, 0), TileState(cornerKind, 1),
+                TileState(edgeKind, 3), TileState(centerKind, 0), TileState(edgeKind, 1),
+                TileState(cornerKind, 1), TileState(edgeKind, 2), TileState(cornerKind, 0),
+            )
+        } else {
+            listOf(
+                TileState(cornerKind, 0), TileState(edgeKind, 0), TileState(cornerKind, 1),
+                TileState(edgeKind, 3), TileState(centerKind, 0), TileState(edgeKind, 1),
+                TileState(cornerKind, 3), TileState(edgeKind, 2), TileState(cornerKind, 2),
+            )
+        }
+        return Board(size = 3, cells = cells)
     }
 
     private fun pickKindsForLevel(config: LevelConfig, random: Random): List<TileKind> {
