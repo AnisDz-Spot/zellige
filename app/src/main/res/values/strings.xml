@@ -1,3 +1,20 @@
 <resources>
     <string name="app_name">Zellige</string>
+    <string name="target_label">TARGET</string>
+    <string name="level_badge">Level %1$d • %2$d×%3$d</string>
+    <string name="moves_par">Moves %1$d / Par %2$d</string>
+    <string name="debug_label">Debug level:</string>
+    <string name="mode_rotate_hint">Tap a tile to rotate it 90° clockwise.</string>
+    <string name="mode_swap_first">Swap mode: tap the first tile.</string>
+    <string name="mode_swap_second">Swap mode: tap the second tile to swap.</string>
+    <string name="hint_cap_notice">Hint used on this level — max 2 stars.</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_restart">Restart</string>
+    <string name="action_swap">Swap</string>
+    <string name="action_hint_count">Hint %1$d</string>
+    <string name="win_title">Pattern Complete</string>
+    <string name="win_level_subtitle">Level %1$d solved</string>
+    <string name="win_hint_cap_note">A hint was used on this level (max 2★).</string>
+    <string name="action_replay">Replay</string>
+    <string name="action_next_sample">Next Sample</string>
 </resources>

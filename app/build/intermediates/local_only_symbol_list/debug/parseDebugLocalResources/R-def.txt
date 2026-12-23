@@ -1,4 +1,21 @@
 R_DEF: Internal format may change without notice
 local
+string action_hint_count
+string action_next_sample
+string action_replay
+string action_restart
+string action_swap
+string action_undo
 string app_name
+string debug_label
+string hint_cap_notice
+string level_badge
+string mode_rotate_hint
+string mode_swap_first
+string mode_swap_second
+string moves_par
+string target_label
+string win_hint_cap_note
+string win_level_subtitle
+string win_title
 style Theme.Zellige

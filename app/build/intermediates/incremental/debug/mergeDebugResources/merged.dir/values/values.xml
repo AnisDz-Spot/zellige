@@ -101,6 +101,12 @@
     <item name="wrapped_composition_tag" type="id"/>
     <integer name="m3c_window_layout_in_display_cutout_mode">1</integer>
     <integer name="status_bar_notification_info_maxnum">999</integer>
+    <string name="action_hint_count">Hint %1$d</string>
+    <string name="action_next_sample">Next Sample</string>
+    <string name="action_replay">Replay</string>
+    <string name="action_restart">Restart</string>
+    <string name="action_swap">Swap</string>
+    <string name="action_undo">Undo</string>
     <string name="androidx_startup" translatable="false">androidx.startup</string>
     <string name="app_name">Zellige</string>
     <string name="autofill">Autofill</string>
@@ -113,11 +119,14 @@
     <string name="call_notification_screening_text">Screening an incoming call</string>
     <string name="close_drawer">"Close navigation menu"</string>
     <string name="close_sheet">"Close sheet"</string>
+    <string name="debug_label">Debug level:</string>
     <string name="default_error_message">"Invalid input"</string>
     <string name="default_popup_window_title" ns1:ignore="ExtraTranslation">"Pop-Up Window"</string>
     <string name="dropdown_menu">"Dropdown menu"</string>
+    <string name="hint_cap_notice">Hint used on this level — max 2 stars.</string>
     <string name="in_progress">In progress</string>
     <string name="indeterminate">Partially checked</string>
+    <string name="level_badge">Level %1$d • %2$d×%3$d</string>
     <string name="m3c_bottom_sheet_collapse_description">Collapse bottom sheet</string>
     <string name="m3c_bottom_sheet_dismiss_description">Dismiss bottom sheet</string>
     <string name="m3c_bottom_sheet_drag_handle_description">Drag handle</string>
@@ -180,6 +189,10 @@
     <string name="m3c_tooltip_long_press_label">Show tooltip</string>
     <string name="m3c_tooltip_pane_description">Tooltip</string>
     <string name="mc2_snackbar_pane_title">Alert</string>
+    <string name="mode_rotate_hint">Tap a tile to rotate it 90° clockwise.</string>
+    <string name="mode_swap_first">Swap mode: tap the first tile.</string>
+    <string name="mode_swap_second">Swap mode: tap the second tile to swap.</string>
+    <string name="moves_par">Moves %1$d / Par %2$d</string>
     <string name="navigation_menu">"Navigation menu"</string>
     <string name="not_selected">Not selected</string>
     <string name="range_end">"Range end"</string>
@@ -192,9 +205,13 @@
     <string name="status_bar_notification_info_overflow">999+</string>
     <string name="switch_role">Switch</string>
     <string name="tab">Tab</string>
+    <string name="target_label">TARGET</string>
     <string name="template_percent"><ns2:g id="percentage">%1$d</ns2:g> percent.</string>
     <string name="tooltip_description">tooltip</string>
     <string name="tooltip_label">show tooltip</string>
+    <string name="win_hint_cap_note">A hint was used on this level (max 2★).</string>
+    <string name="win_level_subtitle">Level %1$d solved</string>
+    <string name="win_title">Pattern Complete</string>
     <style name="DialogWindowTheme">
         <item name="android:windowClipToOutline">false</item>
     </style>
@@ -262,23 +279,14 @@
         <attr format="reference" name="fontProviderCerts"/>
         
         <attr name="fontProviderFetchStrategy">
-            <!-- The blocking font fetch works as follows.
-              First, check the local cache, then if the requested font is not cached, request the
-              font from the provider and wait until it is finished.  You can change the length of
-              the timeout by modifying fontProviderFetchTimeout.  If the timeout happens, the
-              default typeface will be used instead. -->
+            
             <enum name="blocking" value="0"/>
-            <!-- The async font fetch works as follows.
-              First, check the local cache, then if the requested font is not cached, trigger a
-              request the font and continue with layout inflation. Once the font fetch succeeds, the
-              target text view will be refreshed with the downloaded font data. The
-              fontProviderFetchTimeout will be ignored if async loading is specified. -->
+            
             <enum name="async" value="1"/>
         </attr>
         
         <attr format="integer" name="fontProviderFetchTimeout">
-            <!-- A special value for the timeout. In this case, the blocking font fetching will not
-              timeout and wait until a reply is received from the font provider. -->
+            
             <enum name="forever" value="-1"/>
         </attr>
         
