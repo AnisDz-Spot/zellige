@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.zellige.core.BoardEngineTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-23T19:59:01.947Z" hostname="ASUS-F15" time="0.069">
+  <properties/>
+  <testcase name="hintFixesWrongKindOnSwapPuzzleAndBlocksSwapOnLockedTile" classname="com.zellige.core.BoardEngineTest" time="0.039"/>
+  <testcase name="swapHintPreservesEarlierUndoAndRemapsWithoutTouchingLockedTile" classname="com.zellige.core.BoardEngineTest" time="0.004"/>
+  <testcase name="swapAndUndoWorkFromLevel11" classname="com.zellige.core.BoardEngineTest" time="0.0"/>
+  <testcase name="solvingWithHintCapsEarnedStarsAtTwo" classname="com.zellige.core.BoardEngineTest" time="0.001"/>
+  <testcase name="swapsDisabledBeforeLevel11" classname="com.zellige.core.BoardEngineTest" time="0.001"/>
+  <testcase name="swapHintDropsEarlierRotateOnDonorSoLockedTileNeverChanges" classname="com.zellige.core.BoardEngineTest" time="0.0"/>
+  <testcase name="hintStartsAtThreeFixesAndLocksWithoutMovesAndKeepsEarlierUndo" classname="com.zellige.core.BoardEngineTest" time="0.001"/>
+  <testcase name="hintRejectedWhenBalanceIsZero" classname="com.zellige.core.BoardEngineTest" time="0.0"/>
+  <testcase name="rotateAndUndoWorkCorrectly" classname="com.zellige.core.BoardEngineTest" time="0.001"/>
+  <testcase name="level11AllowsSwapsAndLevel10DoesNot" classname="com.zellige.core.BoardEngineTest" time="0.01"/>
+  <testcase name="restartResetsBoardAndLocksWithoutRefundingHintsAndKeepsStarCap" classname="com.zellige.core.BoardEngineTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
